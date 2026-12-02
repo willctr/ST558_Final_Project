@@ -154,3 +154,81 @@ best_tree
 ```{r}
 tree_final_wf <- finalize_workflow(tree_wf, best_tree)
 ```
+
+## random forest
+
+### what is a random forest?
+
+A random forest builds many trees and averages their predictions. Each tree is trained on a sample of the data (resampling rows with replacement). At every split, the tree may consider only a random subset of `mtry` predictors. Averaging many different trees cuts the variance that makes a single tree unstable and prone to overfitting. Limiting the predictors at each split keeps the trees from all looking alike.
+
+The trade-off is interpretability. A forest is not a single readable set of rules, but it usually predicts better than one tree. The key tuning parameter is `mtry`, the number of predictors sampled at each split.
+
+### fit and tune
+
+```{r}
+rf_spec <- rand_forest(mtry = tune(), trees = 300) |>
+  set_engine("ranger") |>
+  set_mode("classification")
+
+rf_wf <- workflow() |>
+  add_recipe(nfl_rec) |>
+  add_model(rf_spec)
+
+# 6 predictors, so mtry can range from 1 to 6
+rf_grid <- tibble(mtry = 1:6)
+
+set.seed(558)
+rf_tuned <- tune_grid(
+  rf_wf,
+  resamples = nfl_folds,
+  grid      = rf_grid,
+  metrics   = nfl_metrics
+)
+```
+
+```{r}
+collect_metrics(rf_tuned) |>
+  filter(.metric == "mn_log_loss") |>
+  ggplot(aes(mtry, mean)) +
+  geom_line() +
+  geom_point() +
+  labs(x = "mtry", y = "CV log loss")
+```
+
+```{r}
+best_rf <- select_best(rf_tuned, metric = "mn_log_loss")
+best_rf
+```
+
+```{r}
+rf_final_wf <- finalize_workflow(rf_wf, best_rf)
+```
+
+## final model selection
+
+Each best model is fit to the full training set and evaluated on the test set.
+
+```{r}
+set.seed(558)
+tree_test <- last_fit(tree_final_wf, nfl_split, metrics = nfl_metrics)
+rf_test   <- last_fit(rf_final_wf,   nfl_split, metrics = nfl_metrics)
+
+bind_rows(
+  collect_metrics(tree_test) |> mutate(model = "Classification tree"),
+  collect_metrics(rf_test)   |> mutate(model = "Random forest")
+) |>
+  select(model, .metric, .estimate) |>
+  pivot_wider(names_from = .metric, values_from = .estimate)
+```
+
+**winner: random forest.** On the test set, the random forest had the lower log loss (0.567 vs. 0.580) and the higher ROC AUC (0.764 vs. 0.753). Forest wins on both metrics and is used in API. Its best `mtry` was 2. The best tree used `tree_depth` = 12 and `cost_complexity` = 0.0001.
+
+## final fit on all the data
+
+The winning model is fit to the entire dataset. This is the model used in `api.R`. 
+
+```{r}
+set.seed(558)
+final_fit <- fit(rf_final_wf, data = nfl)
+final_fit
+```
