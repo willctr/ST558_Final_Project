@@ -45,3 +45,68 @@ default_ydstogo    <- mean(nfl$ydstogo)
 default_yrdline100 <- mean(nfl$yrdline100)
 default_ScoreDiff  <- mean(nfl$ScoreDiff)
 default_TimeSecs   <- mean(nfl$TimeSecs)
+
+# endpoints
+
+#* Predict whether a play will be a pass or a run
+#* @param down Down (1-4). Default is the most common down.
+#* @param ydstogo Yards needed for a first down. Default is the mean.
+#* @param yrdline100 Yards from the opponent's end zone (1-99). Default is the mean.
+#* @param qtr Quarter (1-4, 5 = overtime). Default is the most common quarter.
+#* @param ScoreDiff Offense score minus defense score. Default is the mean.
+#* @param TimeSecs Seconds remaining in the game. Default is the mean.
+#* @get /pred
+function(res,
+         down       = default_down,
+         ydstogo    = default_ydstogo,
+         yrdline100 = default_yrdline100,
+         qtr        = default_qtr,
+         ScoreDiff  = default_ScoreDiff,
+         TimeSecs   = default_TimeSecs) {
+  
+  down <- as.character(down)
+  qtr  <- as.character(qtr)
+  
+  if (!(down %in% down_levels) || !(qtr %in% qtr_levels)) {
+    res$status <- 400
+    return(list(error = paste0(
+      "down must be one of: ", paste(down_levels, collapse = ", "),
+      "; qtr must be one of: ", paste(qtr_levels, collapse = ", "))))
+  }
+  
+  new_play <- tibble::tibble(
+    down       = factor(down, levels = down_levels),
+    ydstogo    = as.numeric(ydstogo),
+    yrdline100 = as.numeric(yrdline100),
+    qtr        = factor(qtr, levels = qtr_levels),
+    ScoreDiff  = as.numeric(ScoreDiff),
+    TimeSecs   = as.numeric(TimeSecs)
+  )
+  
+  if (anyNA(new_play)) {
+    res$status <- 400
+    return(list(error = "ydstogo, yrdline100, ScoreDiff and TimeSecs must be numbers."))
+  }
+  
+  class_pred <- predict(final_fit, new_play, type = "class")
+  prob_pred  <- predict(final_fit, new_play, type = "prob")
+  
+  list(
+    prediction = as.character(class_pred$.pred_class),
+    prob_pass  = round(prob_pred$.pred_Pass, 4),
+    prob_run   = round(prob_pred$.pred_Run, 4),
+    inputs     = as.list(new_play)
+  )
+}
+
+
+#* author info
+#* @get /info
+function() {
+  list(
+    message = paste(
+      "Name: Will Carter.",
+      "Rendered site: https://willctr.github.io/ST558_Final_Project/"
+    )
+  )
+}
