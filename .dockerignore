@@ -1,0 +1,7 @@
+raw_data/
+docs/
+.git/
+*.tar
+*.tar.gz
+index.qmd
+data_clean.R

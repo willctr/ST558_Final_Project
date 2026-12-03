@@ -1,0 +1,235 @@
+---
+title: "Predicting Pass vs. Run in the NFL"
+subtitle: "Classification tree vs. random forest with tidymodels"
+author: "Will Carter"
+date: today
+---
+
+## introduction
+
+This vignette walks through selecting a predictive model for NFL play calling. The data is play-by-play data for the 2009–2016 NFL seasons (Horowitz, via Kaggle). Each row is one play. The goal is to predict whether a play will be a **pass** or a **run** from the game situation at the snap.
+
+I compare two model families, a classification tree and a random forest. Each is tuned with 5-fold cross-validation. The best of each family is then compared on a held-out test set, and the overall winner is fit to all the data and served through an API (see `api.R`).
+
+**variables used**
+
+| Variable | Type | Meaning |
+|---|---|---|
+| `PlayType` | response (Pass / Run) | Type of play |
+| `down` | factor | Down (1–4) |
+| `ydstogo` | numeric | Yards needed for a first down |
+| `yrdline100` | numeric | Yards from the opponent's end zone (1–99) |
+| `qtr` | factor | Quarter (5 = overtime) |
+| `ScoreDiff` | numeric | Offense score minus defense score |
+| `TimeSecs` | numeric | Seconds remaining in the game |
+
+## packages
+
+```{r}
+library(tidyverse)
+library(tidymodels)
+library(rpart)
+library(ranger)
+tidymodels_prefer()
+```
+
+## data
+
+`data_clean.R` trims the dataset to pass and run plays and the columns above (sacks, punts, kneels and other play types are dropped). The cleaned data is read in here.
+
+```{r}
+nfl <- read_csv("cleaned_data/nfl_pass_run.csv", show_col_types = FALSE) |>
+  mutate(
+    PlayType = factor(PlayType, levels = c("Pass", "Run")),
+    down     = factor(down),
+    qtr      = factor(qtr)
+  ) |>
+  select(PlayType, down, ydstogo, yrdline100, qtr, ScoreDiff, TimeSecs)
+
+glimpse(nfl)
+```
+
+```{r}
+nfl |>
+  count(PlayType) |>
+  mutate(prop = n / sum(n))
+```
+
+How play calling changes by down:
+
+```{r}
+nfl |>
+  count(down, PlayType) |>
+  group_by(down) |>
+  mutate(prop = n / sum(n)) |>
+  ggplot(aes(down, prop, fill = PlayType)) +
+  geom_col() +
+  labs(x = "Down", y = "Share of plays", title = "Pass vs. run by down")
+```
+
+## train/test split
+
+I use a 70/30 split, stratified on the response, with a seed for reproducibility.
+
+```{r}
+set.seed(558)
+nfl_split <- initial_split(nfl, prop = 0.7, strata = PlayType)
+nfl_train <- training(nfl_split)
+nfl_test  <- testing(nfl_split)
+
+c(train = nrow(nfl_train), test = nrow(nfl_test))
+```
+
+## metric
+
+I use **mean log loss** (`mn_log_loss`) to choose models. Log loss scores the predicted probability of each class. It rewards models that are well calibrated and penalizes confident wrong predictions. The API returns probabilities, the smaller is better. ROC AUC is reported as a secondary check.
+
+```{r}
+nfl_metrics <- metric_set(mn_log_loss, roc_auc)
+```
+
+## cross-validation setup
+
+```{r}
+set.seed(558)
+nfl_folds <- vfold_cv(nfl_train, v = 5, strata = PlayType)
+
+nfl_rec <- recipe(
+  PlayType ~ down + ydstogo + yrdline100 + qtr + ScoreDiff + TimeSecs,
+  data = nfl_train
+)
+```
+
+## classification tree
+
+### what is a classification tree?
+
+A classification tree predicts a category by repeatedly splitting the data on the predictors. At each step, the algorithm picks the variable and cutoff that best separate the classes, for example "down is 3 or 4" or "yards to go is under 4". It repeats this within each resulting group. The splits form a tree. A new play follows the splits down to a final group (a leaf), and the prediction is the most common class in that leaf. The leaf's class proportions give predicted probabilities.
+
+Trees are easy to interpret, but a large tree overfits, memorizing the training data making it not applicable generally. We limit this with tuning parameters. `cost_complexity` penalizes extra splits (pruning), and `tree_depth` caps how deep the tree can grow.
+
+### fit and tune
+
+```{r}
+tree_spec <- decision_tree(
+  cost_complexity = tune(),
+  tree_depth      = tune()
+) |>
+  set_engine("rpart") |>
+  set_mode("classification")
+
+tree_wf <- workflow() |>
+  add_recipe(nfl_rec) |>
+  add_model(tree_spec)
+
+tree_grid <- grid_regular(
+  cost_complexity(range = c(-6, -2)),
+  tree_depth(range = c(2, 12)),
+  levels = c(cost_complexity = 5, tree_depth = 4)
+)
+
+tree_tuned <- tune_grid(
+  tree_wf,
+  resamples = nfl_folds,
+  grid      = tree_grid,
+  metrics   = nfl_metrics
+)
+```
+
+```{r}
+collect_metrics(tree_tuned) |>
+  filter(.metric == "mn_log_loss") |>
+  ggplot(aes(cost_complexity, mean, color = factor(tree_depth))) +
+  geom_line() +
+  geom_point() +
+  scale_x_log10() +
+  labs(x = "Cost complexity", y = "CV log loss", color = "Tree depth")
+```
+
+```{r}
+best_tree <- select_best(tree_tuned, metric = "mn_log_loss")
+best_tree
+```
+
+```{r}
+tree_final_wf <- finalize_workflow(tree_wf, best_tree)
+```
+
+## random forest
+
+### what is a random forest?
+
+A random forest builds many trees and averages their predictions. Each tree is trained on a sample of the data (resampling rows with replacement). At every split, the tree may consider only a random subset of `mtry` predictors. Averaging many different trees cuts the variance that makes a single tree unstable and prone to overfitting. Limiting the predictors at each split keeps the trees from all looking alike.
+
+The trade-off is interpretability. A forest is not a single readable set of rules, but it usually predicts better than one tree. The key tuning parameter is `mtry`, the number of predictors sampled at each split.
+
+### fit and tune
+
+```{r}
+rf_spec <- rand_forest(mtry = tune(), trees = 300) |>
+  set_engine("ranger") |>
+  set_mode("classification")
+
+rf_wf <- workflow() |>
+  add_recipe(nfl_rec) |>
+  add_model(rf_spec)
+
+# 6 predictors, so mtry can range from 1 to 6
+rf_grid <- tibble(mtry = 1:6)
+
+set.seed(558)
+rf_tuned <- tune_grid(
+  rf_wf,
+  resamples = nfl_folds,
+  grid      = rf_grid,
+  metrics   = nfl_metrics
+)
+```
+
+```{r}
+collect_metrics(rf_tuned) |>
+  filter(.metric == "mn_log_loss") |>
+  ggplot(aes(mtry, mean)) +
+  geom_line() +
+  geom_point() +
+  labs(x = "mtry", y = "CV log loss")
+```
+
+```{r}
+best_rf <- select_best(rf_tuned, metric = "mn_log_loss")
+best_rf
+```
+
+```{r}
+rf_final_wf <- finalize_workflow(rf_wf, best_rf)
+```
+
+## final model selection
+
+Each best model is fit to the full training set and evaluated on the test set.
+
+```{r}
+set.seed(558)
+tree_test <- last_fit(tree_final_wf, nfl_split, metrics = nfl_metrics)
+rf_test   <- last_fit(rf_final_wf,   nfl_split, metrics = nfl_metrics)
+
+bind_rows(
+  collect_metrics(tree_test) |> mutate(model = "Classification tree"),
+  collect_metrics(rf_test)   |> mutate(model = "Random forest")
+) |>
+  select(model, .metric, .estimate) |>
+  pivot_wider(names_from = .metric, values_from = .estimate)
+```
+
+**winner: random forest.** On the test set, the random forest had the lower log loss (0.567 vs. 0.580) and the higher ROC AUC (0.764 vs. 0.753). Forest wins on both metrics and is used in API. Its best `mtry` was 2. The best tree used `tree_depth` = 12 and `cost_complexity` = 0.0001.
+
+## final fit on all the data
+
+The winning model is fit to the entire dataset. This is the model used in `api.R`. 
+
+```{r}
+set.seed(558)
+final_fit <- fit(rf_final_wf, data = nfl)
+final_fit
+```
+
