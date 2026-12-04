@@ -82,7 +82,7 @@ c(train = nrow(nfl_train), test = nrow(nfl_test))
 
 ## metric
 
-I use **mean log loss** (`mn_log_loss`) to choose models. Log loss scores the predicted probability of each class. It rewards models that are well calibrated and penalizes confident wrong predictions. The API returns probabilities, the smaller is better. ROC AUC is reported as a secondary check.
+I use **mean log loss** (`mn_log_loss`) to choose models. Log loss scores the predicted probability of each class. It rewards models that are well calibrated and penalizes confident wrong predictions. The API returns probabilities making log loss a natural fit. ROC AUC is reported as a secondary check.
 
 ```{r}
 nfl_metrics <- metric_set(mn_log_loss, roc_auc)
@@ -106,7 +106,7 @@ nfl_rec <- recipe(
 
 A classification tree predicts a category by repeatedly splitting the data on the predictors. At each step, the algorithm picks the variable and cutoff that best separate the classes, for example "down is 3 or 4" or "yards to go is under 4". It repeats this within each resulting group. The splits form a tree. A new play follows the splits down to a final group (a leaf), and the prediction is the most common class in that leaf. The leaf's class proportions give predicted probabilities.
 
-Trees are easy to interpret, but a large tree overfits, memorizing the training data making it not applicable generally. We limit this with tuning parameters. `cost_complexity` penalizes extra splits (pruning), and `tree_depth` caps how deep the tree can grow.
+Trees are easy to interpret, but a large tree overfits, memorizing the training data which would not generalize well to new data. We limit this with tuning parameters. `cost_complexity` penalizes extra splits (pruning), and `tree_depth` caps how deep the tree can grow.
 
 ### fit and tune
 
@@ -159,7 +159,7 @@ tree_final_wf <- finalize_workflow(tree_wf, best_tree)
 
 ### what is a random forest?
 
-A random forest builds many trees and averages their predictions. Each tree is trained on a sample of the data (resampling rows with replacement). At every split, the tree may consider only a random subset of `mtry` predictors. Averaging many different trees cuts the variance that makes a single tree unstable and prone to overfitting. Limiting the predictors at each split keeps the trees from all looking alike.
+A random forest builds many trees and averages their predictions. Each tree is trained on a sample of the data (resampling rows with replacement). Averaging these trees is referred to as bagging. At every split, the tree may consider only a random subset of `mtry` predictors. Averaging many different trees cuts the variance that makes a single tree unstable and prone to overfitting. Limiting the predictors at each split keeps the trees from all looking alike.
 
 The trade-off is interpretability. A forest is not a single readable set of rules, but it usually predicts better than one tree. The key tuning parameter is `mtry`, the number of predictors sampled at each split.
 

@@ -328,7 +328,7 @@ $ TimeSecs   &lt;dbl&gt; 3593, 3556, 3515, 3496, 3460, 3431, 3384, 3348, 3321, 3
 </section>
 <section id="metric" class="level2">
 <h2 class="anchored" data-anchor-id="metric">metric</h2>
-<p>I use <strong>mean log loss</strong> (<code>mn_log_loss</code>) to choose models. Log loss scores the predicted probability of each class. It rewards models that are well calibrated and penalizes confident wrong predictions. The API returns probabilities, the smaller is better. ROC AUC is reported as a secondary check.</p>
+<p>I use <strong>mean log loss</strong> (<code>mn_log_loss</code>) to choose models. Log loss scores the predicted probability of each class. It rewards models that are well calibrated and penalizes confident wrong predictions. The API returns probabilities making log loss a natural fit. ROC AUC is reported as a secondary check.</p>
 <div class="cell">
 <details open="" class="code-fold">
 <summary>Code</summary>
@@ -356,7 +356,7 @@ $ TimeSecs   &lt;dbl&gt; 3593, 3556, 3515, 3496, 3460, 3431, 3384, 3348, 3321, 3
 <section id="what-is-a-classification-tree" class="level3">
 <h3 class="anchored" data-anchor-id="what-is-a-classification-tree">what is a classification tree?</h3>
 <p>A classification tree predicts a category by repeatedly splitting the data on the predictors. At each step, the algorithm picks the variable and cutoff that best separate the classes, for example “down is 3 or 4” or “yards to go is under 4”. It repeats this within each resulting group. The splits form a tree. A new play follows the splits down to a final group (a leaf), and the prediction is the most common class in that leaf. The leaf’s class proportions give predicted probabilities.</p>
-<p>Trees are easy to interpret, but a large tree overfits, memorizing the training data making it not applicable generally. We limit this with tuning parameters. <code>cost_complexity</code> penalizes extra splits (pruning), and <code>tree_depth</code> caps how deep the tree can grow.</p>
+<p>Trees are easy to interpret, but a large tree overfits, memorizing the training data which would not generalize well to new data. We limit this with tuning parameters. <code>cost_complexity</code> penalizes extra splits (pruning), and <code>tree_depth</code> caps how deep the tree can grow.</p>
 </section>
 <section id="fit-and-tune" class="level3">
 <h3 class="anchored" data-anchor-id="fit-and-tune">fit and tune</h3>
@@ -432,7 +432,7 @@ $ TimeSecs   &lt;dbl&gt; 3593, 3556, 3515, 3496, 3460, 3431, 3384, 3348, 3321, 3
 <h2 class="anchored" data-anchor-id="random-forest">random forest</h2>
 <section id="what-is-a-random-forest" class="level3">
 <h3 class="anchored" data-anchor-id="what-is-a-random-forest">what is a random forest?</h3>
-<p>A random forest builds many trees and averages their predictions. Each tree is trained on a sample of the data (resampling rows with replacement). At every split, the tree may consider only a random subset of <code>mtry</code> predictors. Averaging many different trees cuts the variance that makes a single tree unstable and prone to overfitting. Limiting the predictors at each split keeps the trees from all looking alike.</p>
+<p>A random forest builds many trees and averages their predictions. Each tree is trained on a sample of the data (resampling rows with replacement). Averaging these trees is referred to as bagging. At every split, the tree may consider only a random subset of <code>mtry</code> predictors. Averaging many different trees cuts the variance that makes a single tree unstable and prone to overfitting. Limiting the predictors at each split keeps the trees from all looking alike.</p>
 <p>The trade-off is interpretability. A forest is not a single readable set of rules, but it usually predicts better than one tree. The key tuning parameter is <code>mtry</code>, the number of predictors sampled at each split.</p>
 </section>
 <section id="fit-and-tune-1" class="level3">
@@ -1103,7 +1103,7 @@ OOB prediction error (Brier s.):  0.1939914 </code></pre>
 <span id="cb25-92"><a href="#cb25-92" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb25-93"><a href="#cb25-93" aria-hidden="true" tabindex="-1"></a><span class="fu">## metric</span></span>
 <span id="cb25-94"><a href="#cb25-94" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb25-95"><a href="#cb25-95" aria-hidden="true" tabindex="-1"></a>I use **mean log loss** (<span class="in">`mn_log_loss`</span>) to choose models. Log loss scores the predicted probability of each class. It rewards models that are well calibrated and penalizes confident wrong predictions. The API returns probabilities, the smaller is better. ROC AUC is reported as a secondary check.</span>
+<span id="cb25-95"><a href="#cb25-95" aria-hidden="true" tabindex="-1"></a>I use **mean log loss** (<span class="in">`mn_log_loss`</span>) to choose models. Log loss scores the predicted probability of each class. It rewards models that are well calibrated and penalizes confident wrong predictions. The API returns probabilities making log loss a natural fit. ROC AUC is reported as a secondary check.</span>
 <span id="cb25-96"><a href="#cb25-96" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb25-99"><a href="#cb25-99" aria-hidden="true" tabindex="-1"></a><span class="in">```{r}</span></span>
 <span id="cb25-100"><a href="#cb25-100" aria-hidden="true" tabindex="-1"></a>nfl_metrics <span class="ot">&lt;-</span> <span class="fu">metric_set</span>(mn_log_loss, roc_auc)</span>
@@ -1127,7 +1127,7 @@ OOB prediction error (Brier s.):  0.1939914 </code></pre>
 <span id="cb25-120"><a href="#cb25-120" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb25-121"><a href="#cb25-121" aria-hidden="true" tabindex="-1"></a>A classification tree predicts a category by repeatedly splitting the data on the predictors. At each step, the algorithm picks the variable and cutoff that best separate the classes, for example "down is 3 or 4" or "yards to go is under 4". It repeats this within each resulting group. The splits form a tree. A new play follows the splits down to a final group (a leaf), and the prediction is the most common class in that leaf. The leaf's class proportions give predicted probabilities.</span>
 <span id="cb25-122"><a href="#cb25-122" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb25-123"><a href="#cb25-123" aria-hidden="true" tabindex="-1"></a>Trees are easy to interpret, but a large tree overfits, memorizing the training data making it not applicable generally. We limit this with tuning parameters. <span class="in">`cost_complexity`</span> penalizes extra splits (pruning), and <span class="in">`tree_depth`</span> caps how deep the tree can grow.</span>
+<span id="cb25-123"><a href="#cb25-123" aria-hidden="true" tabindex="-1"></a>Trees are easy to interpret, but a large tree overfits, memorizing the training data which would not generalize well to new data. We limit this with tuning parameters. <span class="in">`cost_complexity`</span> penalizes extra splits (pruning), and <span class="in">`tree_depth`</span> caps how deep the tree can grow.</span>
 <span id="cb25-124"><a href="#cb25-124" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb25-125"><a href="#cb25-125" aria-hidden="true" tabindex="-1"></a><span class="fu">### fit and tune</span></span>
 <span id="cb25-126"><a href="#cb25-126" aria-hidden="true" tabindex="-1"></a></span>
@@ -1180,7 +1180,7 @@ OOB prediction error (Brier s.):  0.1939914 </code></pre>
 <span id="cb25-181"><a href="#cb25-181" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb25-182"><a href="#cb25-182" aria-hidden="true" tabindex="-1"></a><span class="fu">### what is a random forest?</span></span>
 <span id="cb25-183"><a href="#cb25-183" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb25-184"><a href="#cb25-184" aria-hidden="true" tabindex="-1"></a>A random forest builds many trees and averages their predictions. Each tree is trained on a sample of the data (resampling rows with replacement). At every split, the tree may consider only a random subset of <span class="in">`mtry`</span> predictors. Averaging many different trees cuts the variance that makes a single tree unstable and prone to overfitting. Limiting the predictors at each split keeps the trees from all looking alike.</span>
+<span id="cb25-184"><a href="#cb25-184" aria-hidden="true" tabindex="-1"></a>A random forest builds many trees and averages their predictions. Each tree is trained on a sample of the data (resampling rows with replacement). Averaging these trees is referred to as bagging. At every split, the tree may consider only a random subset of <span class="in">`mtry`</span> predictors. Averaging many different trees cuts the variance that makes a single tree unstable and prone to overfitting. Limiting the predictors at each split keeps the trees from all looking alike.</span>
 <span id="cb25-185"><a href="#cb25-185" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb25-186"><a href="#cb25-186" aria-hidden="true" tabindex="-1"></a>The trade-off is interpretability. A forest is not a single readable set of rules, but it usually predicts better than one tree. The key tuning parameter is <span class="in">`mtry`</span>, the number of predictors sampled at each split.</span>
 <span id="cb25-187"><a href="#cb25-187" aria-hidden="true" tabindex="-1"></a></span>
