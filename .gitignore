@@ -54,7 +54,7 @@ src/*.so
 src/*.dll
 
 # Data
-raw_data/
+#raw_data/
 
 # Quarto
 /.quarto/
